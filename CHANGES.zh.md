@@ -5,6 +5,19 @@
 
 > 这个插件没有构建步骤：`assets/whale-widget.js` 就是最终产物。
 
+## 0.5.1 —— 兼容声明与版本号收口
+
+- `package.json` 新增 `engines.dsh: "^0.2.0-rc.1 || ^0.3.0-alpha.1"`：明确覆盖 DSH 0.2.x 与 0.3.x
+  两条版本线（分别在 DSH 0.2.1-rc.5、0.3.0-rc.4 上实测冷启动可用）。本插件的 `lib/` 不直接 import
+  任何 `@deepseek-ai/*` 包，因此不声明多余的 `peerDependencies`，兼容性由 `engines.dsh` 单独决定。
+- 版本号单一数据源：`lib/index.js` 的 `BUILD_VERSION` 改为启动时从 `package.json` 读取，
+  并替换了另外 2 处写死的 `version: '0.4.2'`（今日用量 / 公开余额两个 payload）；界面与「关于/自检」
+  现在显示实际安装版本，不再停留 0.4.2。
+- README 明确：桌面端安装或更新后需**完全退出并重启 DSH** 才生效 —— 桌面宿主仅在启动时收集一次
+  `webserver/index-inject` 注入表，热安装/热更新不会把挂件注入当前窗口；插件侧无法更改该行为。
+- 已核对 `lib/` 与 `assets/`：不存在对 `settings.plugins.tab`、`dsh-client-ui-settings-plugins`
+  的静态引用，无需为跨版本插槽做适配。
+
 ## 1. MC 村民角色（运行时就地生成）
 
 新增两个角色：

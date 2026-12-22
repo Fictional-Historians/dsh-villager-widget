@@ -1,6 +1,6 @@
 {
   "name": "dsh-villager-widget",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "DSH Web 界面右下角的挂件 —— 基于 dsh-whale-widget (MIT) 的社区分支:新增 MC 村民角色(绿衣村民 / 沼泽图书管理员,从本机 Minecraft 客户端现场渲染)、受击红闪(按亮度映射为红,保留明暗)、点击音效序列(打招呼 → 受击×4 → 阵亡,每条在原版基频上 +1Hz)、峰谷自动换角色(高峰绿衣 / 空闲沼泽)。需要本机安装 Minecraft Java 版,否则不含村民外观与音效。",
   "keywords": [
     "dsh",
@@ -42,6 +42,9 @@
     "bundle": {
       "patch": "./cordis.patch.yml"
     }
+  },
+  "engines": {
+    "dsh": "^0.2.0-rc.1 || ^0.3.0-alpha.1"
   },
   "license": "MIT"
 }

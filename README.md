@@ -17,6 +17,9 @@
 > [`changes-vs-0.4.2.patch`](changes-vs-0.4.2.patch)。
 >
 > 如果你只想要原版小鲸鱼，请直接安装上游 `dsh-whale-widget`，不要用本分支。
+>
+> **兼容范围**：`package.json` 的 `engines.dsh` 为 `^0.2.0-rc.1 || ^0.3.0-alpha.1`，
+> 已在 DSH **0.2.1-rc.5** 与 **0.3.0-rc.4** 上实测通过（冷启动）。
 
 > **安装**
 > ``sh
@@ -24,7 +27,9 @@
 > dsh plugin add github:Fictional-Historians/dsh-villager-widget   # 或直接从仓库装
 > ``
 >
-> 装完重载 DSH。首次启动约 2.5 秒后会在后台扫描本机 Minecraft 并生成村民素材。
+> **装完/更新完必须完全退出并重启 DSH**（含系统托盘），仅刷新页面不够：桌面端宿主只在启动时
+> 收集一次 `webserver/index-inject` 注入表，热安装/热更新不会把挂件注入当前窗口；网页端（`dsh web`）
+> 重启后仍需 F5。首次启动约 2.5 秒后会在后台扫描本机 Minecraft 并生成村民素材。
 ---
 
 ## ⚠️ 使用前提：本机需要安装了 **Minecraft Java 版**

@@ -1,3 +1,222 @@
+diff --git a/.gitattributes b/.gitattributes
+new file mode 100644
+index 0000000..2a01a1b
+--- /dev/null
++++ b/.gitattributes
+@@ -0,0 +1,12 @@
++# 统一换行，避免 assets 里的单行大文件被 CRLF 改写
++* text=auto eol=lf
++*.js text eol=lf
++*.yml text eol=lf
++*.md text eol=lf
++*.json text eol=lf
++*.png binary
++*.jpg binary
++*.gif binary
++*.wav binary
++*.mp3 binary
++*.tgz binary
+diff --git a/CHANGES.zh.md b/CHANGES.zh.md
+new file mode 100644
+index 0000000..b51f5d7
+--- /dev/null
++++ b/CHANGES.zh.md
+@@ -0,0 +1,101 @@
++# 改动说明（相对上游 dsh-whale-widget 0.4.2）
++
++本项目是 [dsh-whale-widget](https://github.com/MeteorNOX/DeepSeek-Balance-Whale-Widget)（MIT）的社区分支。
++改动分两部分：**前端行为**（`assets/whale-widget.js`）与**运行时素材生成**（`lib/villager-mc.mjs` + `lib/index.js`）。
++
++> 这个插件没有构建步骤：`assets/whale-widget.js` 就是最终产物。
++
++## 0.5.1 —— 兼容声明与版本号收口
++
++- `package.json` 新增 `engines.dsh: "^0.2.0-rc.1 || ^0.3.0-alpha.1"`：明确覆盖 DSH 0.2.x 与 0.3.x
++  两条版本线（分别在 DSH 0.2.1-rc.5、0.3.0-rc.4 上实测冷启动可用）。本插件的 `lib/` 不直接 import
++  任何 `@deepseek-ai/*` 包，因此不声明多余的 `peerDependencies`，兼容性由 `engines.dsh` 单独决定。
++- 版本号单一数据源：`lib/index.js` 的 `BUILD_VERSION` 改为启动时从 `package.json` 读取，
++  并替换了另外 2 处写死的 `version: '0.4.2'`（今日用量 / 公开余额两个 payload）；界面与「关于/自检」
++  现在显示实际安装版本，不再停留 0.4.2。
++- README 明确：桌面端安装或更新后需**完全退出并重启 DSH** 才生效 —— 桌面宿主仅在启动时收集一次
++  `webserver/index-inject` 注入表，热安装/热更新不会把挂件注入当前窗口；插件侧无法更改该行为。
++- 已核对 `lib/` 与 `assets/`：不存在对 `settings.plugins.tab`、`dsh-client-ui-settings-plugins`
++  的静态引用，无需为跨版本插槽做适配。
++
++## 1. MC 村民角色（运行时就地生成）
++
++新增两个角色：
++
++| 角色 id | 名称 | 构成（全部来自用户本机 MC 客户端） |
++|---|---|---|
++| `villager` | 绿衣村民 | `villager.png` + `type/plains.png` + `profession/nitwit.png` |
++| `swamp_librarian` | 沼泽图书管理员 | `villager.png` + `type/swamp.png` + `profession/librarian.png` |
++
++**发布包里不含任何 Mojang 素材**。插件启动 2.5 秒后扫描本机 Minecraft：
++
++1. 找客户端目录：`DSH_MC_DIR` 环境变量 → `%APPDATA%\.minecraft` → `~/.minecraft` → `C:\MCjava\.minecraft`；
++2. 找版本 jar：`versions/<ver>/<ver>.jar`，优先正式版；
++3. 用自带的最小 ZIP 读取器取出贴图，`zlib` 解 PNG（支持调色板 PNG —— MC 的贴图正是 8 位索引色）；
++4. 叠加三层贴图后，在 Node 里用纯数组光栅化渲染成 PNG（无 canvas 依赖）；
++5. 音效按 `assets/indexes/*.json` 的散列直接拼路径，从 `assets/objects` 拷贝。
++
++生成结果写入 `$DSH_HOME/whale-roles/`（角色图）与 `$DSH_HOME/whale-mc-sounds/`（音效），
++并把两个角色登记进 `roles.json`。实测在你本机的一次生成耗时约 **140ms**。
++
++模型数字来自 `net/minecraft/client/model/npc/VillagerModel.createBodyModel()`：
++头 8×10×8、鼻 2×4×2、躯干 8×12×6、长袍 8×20×6（膨胀 0.5）、双臂 4×8×4 ×2 + 交叉前臂 8×4×4
++（整组绕 X 轴 −0.75 rad）、腿 4×12×4 ×2、帽子层 8×10×8（膨胀 0.51，texOffs(32,0)）。
++
++**没装 Minecraft 的机器**：不生成角色、音效路由返回 404，挂件其余功能完全不受影响。
++
++## 2. 受击红闪
++
++点击角色时叠一层同位置的红色副本。红色不是 CSS 滤镜硬调出来的（`sepia+saturate` 会把青色
++压成黄色），而是注入一个 SVG `feColorMatrix`：
++
++```
++R' = 1.5 × (0.213R + 0.715G + 0.072B)   G' = B' = 0   A' = A
++```
++
++即“亮度 → 红”，和 Minecraft 里生物受击的着色同构：只有角色自身像素变色，明暗层次保留，
++透明像素不受影响，周围的空气不会跟着闪。闪烁序列由 JS 逐帧写 opacity
++（0 → 1 → 0 → 0.95 → 0，260ms 两下）。
++
++## 3. 点击音效序列
++
++| 第几下 | 音效 | 原版资源 |
++|---|---|---|
++| 1 | 打招呼 | `mob/villager/idle1.ogg` |
++| 2–5 | 受击 | `mob/villager/hit1.ogg` |
++| 6 | 阵亡 | `mob/villager/death.ogg` |
++| 7 | 回到打招呼，循环 | — |
++
++音效**不内嵌**，前端向 `/dsh-whale/mc-sound?id=ambient|hit|death` 取；服务端从本机 MC 拷进
++`whale-mc-sounds/` 后按 `audio/ogg` 下发（Chromium 原生解 Ogg Vorbis，不需要转码）。
++
++**+1 Hz** 用 `HTMLAudioElement.playbackRate` 实现 —— 它同时改变音高与速度，等价于离线重采样：
++
++| 素材 | 原基频 | 目标 | playbackRate |
++|---|---|---|---|
++| ambient | 110.25 Hz | 111.25 Hz | 1.009070 |
++| hit | 182.23 Hz | 183.23 Hz | 1.005488 |
++| death | 270.55 Hz | 271.55 Hz | 1.003696 |
++
++## 4. 峰谷自动换角色
++
++`autoRoleSync()` 复用挂件自己的峰谷判定 `bubbleIsPeakNow()`（服务端 `isPeak` 优先，
++未就绪时按北京时间规则兜底）：
++
++- 高峰 → `villager`（绿衣村民）
++- 空闲 → `swamp_librarian`（沼泽图书管理员）
++
++角色列表载入后立即校正一次，之后每 30 秒检查。为避免覆盖用户手选的其他角色，
++**只有当当前角色是这两个之一时才会自动切换**。
++
++## 5. 角色列表可点击
++
++修复了角色列表行不响应点击的问题（`pointer-events:auto` + pointerdown/pointerup/click
++三重绑定，并排除行内按钮），使切换角色在部分环境下不会失灵。
++
++## 6. 授权
++
++- `lib/`、`cordis.patch.yml`、`package.json`、文档 —— **MIT**（沿用上游 `LICENSE`，保留原版权声明）。
++- `assets/` 里上游自带的图片/动图/音效 —— 不适用 MIT，随包 as-is 分发，详见 `PROVENANCE.md`。
++- **本分支不打包任何 Mojang 素材**：村民贴图与音效一律在用户机器上现场生成（见第 1 节），
++  仓库里只有生成代码。
+diff --git a/README.md b/README.md
+index 1bd7261..a28a4c8 100644
+--- a/README.md
++++ b/README.md
+@@ -1,3 +1,89 @@
++> # 🧑‍🌾 这是社区分支 `dsh-villager-widget`
++>
++> **原作者：MeteorNOX**（npm: `under_ocean`）
++> **上游仓库：<https://github.com/MeteorNOX/DeepSeek-Balance-Whale-Widget>** · 许可证 **MIT**
++>
++> 本分支**只加不改**：在原作者的小鲸鱼记账挂件上增加了下面 4 项，原插件的全部功能、
++> 文档、素材与版权声明都来自上游，未被移除。
++>
++> | 新增 | 说明 |
++> |---|---|
++> | MC 村民角色 | 绿衣村民 / 沼泽图书管理员，运行时机渲染 |
++> | 受击红闪 | 点击角色时按“亮度→红”着色（同 MC 生物受击），保留明暗 |
++> | 点击音效序列 | 第 1 下打招呼 → 2~5 受击 → 第 6 下阵亡，循环 |
++> | 峰谷自动换角色 | 高峰=绿衣村民，空闲=沼泽图书管理员 |
++>
++> 完整改动见 [`CHANGES.zh.md`](CHANGES.zh.md)，与上游 0.4.2 的差异见
++> [`changes-vs-0.4.2.patch`](changes-vs-0.4.2.patch)。
++>
++> 如果你只想要原版小鲸鱼，请直接安装上游 `dsh-whale-widget`，不要用本分支。
++>
++> **兼容范围**：`package.json` 的 `engines.dsh` 为 `^0.2.0-rc.1 || ^0.3.0-alpha.1`，
++> 已在 DSH **0.2.1-rc.5** 与 **0.3.0-rc.4** 上实测通过（冷启动）。
++
++> **安装**
++> ``sh
++> dsh plugin add dsh-villager-widget
++> dsh plugin add github:Fictional-Historians/dsh-villager-widget   # 或直接从仓库装
++> ``
++>
++> **装完/更新完必须完全退出并重启 DSH**（含系统托盘），仅刷新页面不够：桌面端宿主只在启动时
++> 收集一次 `webserver/index-inject` 注入表，热安装/热更新不会把挂件注入当前窗口；网页端（`dsh web`）
++> 重启后仍需 F5。首次启动约 2.5 秒后会在后台扫描本机 Minecraft 并生成村民素材。
++---
++
++## ⚠️ 使用前提：本机需要安装了 **Minecraft Java 版**
++
++村民的**外观与音效不在发布包里**（因为它们是 Mojang 的素材，不适合随 npm 包分发）。
++插件启动后会扫描你本机的 Minecraft Java 版客户端，从中读取贴图与音效并**现场生成**：
++
++| 情况 | 结果 |
++|---|---|
++| 装了 MC Java 版 | 村民角色、受击/打招呼/阵亡音效、+1Hz 全部可用 |
++| **没装** | **村民角色不会出现**（角色列表只有小鲸鱼/艾克斯终端），**音效静音**；挂件其余功能（余额、今日已用、峰谷、气泡自定义…）完全正常 |
++
++扫描是**只读**的，只读这些位置（按顺序取第一个命中的）：
++
++1. 环境变量 `DSH_MC_DIR`
++2. `%APPDATA%\.minecraft`
++3. `~/.minecraft`
++4. `C:\MCjava\.minecraft`
++
++需要读取的文件只有：`versions/<版本>/<版本>.jar`（拿 `assets/minecraft/textures/entity/villager/*.png`）
++和 `assets/indexes/*.json` + `assets/objects/**`（拿 `mob/villager/*.ogg`）。生成结果写到
++`$DSH_HOME/whale-roles/` 与 `$DSH_HOME/whale-mc-sounds/`，**不会修改你的游戏目录**。
++
++> 版本兼容：任何带 `assets/minecraft/textures/entity/villager/` 的 Java 版客户端都能用；
++> 贴图分层（biome / profession）是 1.14+ 的结构，更老的版本只能生成基础外观。
++
++---
++
++## 📄 免责声明（Disclaimer）
++
++1. **非官方项目**。本分支由社区维护，与 **Mojang Studios / Microsoft**、**DeepSeek** 均无任何隶属或背书关系。
++2. **商标**。Minecraft 及相关名称、贴图、音效归 **Mojang Studios** 所有。本项目**不附带、不再分发**任何游戏素材：
++   村民外观与音效一律在你自己的机器上、从你已安装的游戏文件中生成，仅用于本机显示。
++3. **需要自购游戏**。使用村民外观/音效的前提是你本机已安装 Minecraft Java 版；本项目不提供、不破解、
++   不分发游戏本体或账号。没有安装时插件仍然可用，但**不含村民外观与音效**（功能不完整，见上节）。
++4. **只读本地磁盘**。插件会扫描上述 Minecraft 目录并读取其中的文件，仅用于生成角色图与音效；
++   不修改游戏文件、不上传任何本地数据。
++5. **网络行为**。与上游一致：插件会使用你配置的 DeepSeek API key 请求官方接口读取余额/用量。
++   除这些请求外，不上报任何遥测。
++6. **按现状提供（AS IS）**。代码以 MIT 许可发布，不提供任何明示或暗示担保，包括但不限于适销性、
++   特定用途适用性。因使用本插件造成的任何直接或间接损失（含余额显示误差、账号或数据问题），
++   作者不承担责任。
++7. **数据仅供参考**。余额与用量以 DeepSeek 官方账单为准；峰谷时段判定以官方规则为准，
++   插件内的本地推算仅用于界面展示。
++8. **第三方素材**。`assets/` 中上游自带的图片/动图/音效不在 MIT 覆盖范围内，按其 `PROVENANCE.md`
++   声明随包 as-is 分发。若你是权利人并认为某素材侵权，请开 issue 说明文件与依据，核实后立即替换或移除。
++9. **合规使用**。请自行确认在你所在地区安装、使用第三方插件与读取游戏文件的行为符合当地法律及
++   游戏用户协议；因使用方式产生的责任由使用者自行承担。
++
++---
++
++# DSH 小鲸鱼记账挂件（DeepSeek Balance Whale Widget）
++
++![DSH 小鲸鱼记账挂件](assets/DSH2.png)
+ # DSH 小鲸鱼记账挂件（DeepSeek Balance Whale Widget）
+ 
+ ![DSH 小鲸鱼记账挂件](assets/DSH2.png)
 diff --git a/assets/whale-widget.js b/assets/whale-widget.js
 index 8606759..3508597 100644
 --- a/assets/whale-widget.js
@@ -177,8 +396,34 @@ index 8606759..3508597 100644
  }
  function onDocPointerCancel(e) { endDrag(e, false, true) }
  function onDocClickStopper(e) {
+diff --git a/cordis.patch.yml b/cordis.patch.yml
+index 0ae8a91..28eef2e 100644
+--- a/cordis.patch.yml
++++ b/cordis.patch.yml
+@@ -1,15 +1,15 @@
+ # ============================================================================
+-# dsh-whale-widget —— DSH bundle patch
++# dsh-villager-widget —— DSH bundle patch
+ # ============================================================================
+-# 这是插件的"挂载声明"。DSH 启动时按 bundle 层栈叠加各插件 patch，
+-# 本文件会把鲸鱼余额挂件插入 Web profile 的配置树。
++# 这是插件的“挂载声明”。DSH 启动时按 bundle 层栈叠加各插件 patch，
++# 本文件会把村民余额挂件插入 Web profile 的配置树。
+ #
+ # 安装方式（不再需要手工复制/手工改 profile patch）：
+-#   dsh plugin --profile web add dsh-whale-widget
++#   dsh plugin --profile web add dsh-villager-widget
+ # 或本地开发安装：
+ #   dsh plugin --profile web add link:<本目录绝对路径>
+ # ============================================================================
+ 
+ - insert:
+-    - id: dsh-whale-widget
+-      name: dsh-whale-widget
++    - id: dsh-villager-widget
++      name: dsh-villager-widget
 diff --git a/lib/index.js b/lib/index.js
-index d1acaaa..8e73e11 100644
+index d1acaaa..f198839 100644
 --- a/lib/index.js
 +++ b/lib/index.js
 @@ -10,6 +10,7 @@ import {
@@ -189,7 +434,44 @@ index d1acaaa..8e73e11 100644
  
  // Node 的 fetch(undici) 可能优先 IPv6：个别域名(如 open.bigmodel.cn)有 AAAA 记录但本机 IPv6 不通，
  // 会直接报 "fetch failed"（curl 会自动回退 IPv4，所以看起来正常）。统一改为 IPv4 优先。
-@@ -3346,6 +3347,76 @@ export default {
+@@ -42,9 +43,16 @@ const DATA_CANDIDATES_TAIL = [
+ //   · 发布版：显示当前版本（= package.json 的 version）
+ //   · 开发版：显示**下一个补丁号 + beta**（例如 0.3.18 的开发版显示 0.3.19-beta），
+ //     因为开发版里的改动属于"将要发布的那一版"。
+-//   ⚠️ BUILD_VERSION 与下面 payload 里两处 `version: '…'` 一起由 `_bump-version.mjs` 更新；
++//   ⚠️ BUILD_VERSION 统一从包自己的 package.json 读取（v0.5.1 起），不再手写——上游 0.4.2 的
++//      `_bump-version.mjs` 只改得到写死的旧号，这里改成单一数据源，`npm version` 一处生效。
+ //   ⚠️ BUILD_CHANNEL 由 `_strip-dev-paths.mjs` 在生成发布副本时改成 'release'（发布副本不带 dev 标记）。
+-const BUILD_VERSION = '0.4.2'
++const BUILD_VERSION = (() => {
++  try {
++    const v = JSON.parse(fs.readFileSync(path.join(PACKAGE_ROOT, 'package.json'), 'utf8')).version
++    if (typeof v === 'string' && v.trim()) return v.trim()
++  } catch (err) {}
++  return '0.0.0'
++})()
+ const BUILD_CHANNEL = 'release'
+ function versionLabelOf(version, channel) {
+   const s = String(version == null ? '' : version)
+@@ -1548,7 +1556,7 @@ export default {
+       const days = new Set([today, ...Object.keys(led.history || {}), ...accountingDays(led)])
+       for (const e of events) if (/^\d{4}-\d{2}-\d{2}$/.test(e.day)) days.add(e.day)
+       return {
+-        ok: true, version: '0.4.2', versionLabel: VERSION_LABEL, today: todayData, days7,
++        ok: true, version: BUILD_VERSION, versionLabel: VERSION_LABEL, today: todayData, days7,
+         total7: total7ByCurrency[todayData.currency] || 0, total7Currency: todayData.currency, total7ByCurrency,
+         all: {
+           days: Array.from(days).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort().reverse().map(forDay),
+@@ -3113,7 +3121,7 @@ export default {
+       const summary = daySummary(led, todayKey())
+       const nowSec = Math.floor(Date.now() / 1000)
+       return {
+-        ...visible, version: '0.4.2', versionLabel: VERSION_LABEL, isPeak: isPeakTime(nowSec),
++        ...visible, version: BUILD_VERSION, versionLabel: VERSION_LABEL, isPeak: isPeakTime(nowSec),
+         // 峰谷切换点与节假日清单：前端倒计时要与宿主同源（否则法定节假日会算错切换点）
+         peakNextChangeAt: nextPeakChangeAt(nowSec),
+         peakHolidays: HOLIDAY_VALLEY_LIST,
+@@ -3346,6 +3354,76 @@ export default {
        })
      }
  
@@ -266,7 +548,7 @@ index d1acaaa..8e73e11 100644
      function rolesPayload() {
        const index = readRolesIndex()
        return {
-diff --git a/_diff/b/lib/villager-mc.mjs b/lib/villager-mc.mjs
+diff --git a/lib/villager-mc.mjs b/lib/villager-mc.mjs
 new file mode 100644
 index 0000000..335c6e4
 --- /dev/null
@@ -852,3 +1134,63 @@ index 0000000..335c6e4
 +  report.ok = report.roles.length === VILLAGER_ROLES.length
 +  return report
 +}
+diff --git a/package.json b/package.json
+index 02a884f..4042c3c 100644
+--- a/package.json
++++ b/package.json
+@@ -1,13 +1,15 @@
+ {
+-  "name": "dsh-whale-widget",
+-  "version": "0.4.2",
+-  "description": "DSH Web 界面右下角的 DeepSeek 余额小鲸鱼挂件:余额/今日已用/峰谷定价、自定义泡泡点击序列(文本/余额/今日/峰谷/图片/随机语句与并列加权选择)、逐行样式与字体、悬浮快捷编辑、音效与每轮消耗、自定义角色/动图/音效、吸附与翻转自定义",
++  "name": "dsh-villager-widget",
++  "version": "0.5.1",
++  "description": "DSH Web 界面右下角的挂件 —— 基于 dsh-whale-widget (MIT) 的社区分支:新增 MC 村民角色(绿衣村民 / 沼泽图书管理员,从本机 Minecraft 客户端现场渲染)、受击红闪(按亮度映射为红,保留明暗)、点击音效序列(打招呼 → 受击×4 → 阵亡,每条在原版基频上 +1Hz)、峰谷自动换角色(高峰绿衣 / 空闲沼泽)。需要本机安装 Minecraft Java 版,否则不含村民外观与音效。",
+   "keywords": [
+     "dsh",
+     "dsh-plugin",
+     "deepseek-harness",
+     "balance",
+-    "widget"
++    "widget",
++    "minecraft",
++    "villager"
+   ],
+   "type": "module",
+   "main": "lib/index.js",
+@@ -18,20 +20,31 @@
+     "icon.png",
+     "cordis.patch.yml",
+     "README.md",
+-    "PROVENANCE.md"
++    "PROVENANCE.md",
++    "CHANGES.zh.md"
+   ],
+   "repository": {
+     "type": "git",
+-    "url": "git+https://github.com/MeteorNOX/DeepSeek-Balance-Whale-Widget.git"
++    "url": "git+https://github.com/Fictional-Historians/dsh-villager-widget.git"
+   },
+   "bugs": {
+-    "url": "https://github.com/MeteorNOX/DeepSeek-Balance-Whale-Widget/issues"
++    "url": "https://github.com/Fictional-Historians/dsh-villager-widget/issues"
+   },
+-  "homepage": "https://github.com/MeteorNOX/DeepSeek-Balance-Whale-Widget#readme",
++  "homepage": "https://github.com/Fictional-Historians/dsh-villager-widget#readme",
++  "author": "Fictional-Historians",
++  "contributors": [
++    {
++      "name": "MeteorNOX (under_ocean)",
++      "url": "https://github.com/MeteorNOX/DeepSeek-Balance-Whale-Widget"
++    }
++  ],
+   "dsh": {
+     "bundle": {
+       "patch": "./cordis.patch.yml"
+     }
+   },
++  "engines": {
++    "dsh": "^0.2.0-rc.1 || ^0.3.0-alpha.1"
++  },
+   "license": "MIT"
+ }
